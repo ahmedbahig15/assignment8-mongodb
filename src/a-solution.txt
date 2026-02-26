@@ -1,0 +1,608 @@
+-- a-solutions.txt
+
+1. Create explicit collection "books" with validation: title must be non-empty string
+
+Run in mongosh:
+
+use library;   // or your database name
+
+db.createCollection("books", {
+  validator: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["title"],
+      properties: {
+        title: {
+          bsonType: "string",
+          minLength: 1,
+          description: "must be a non-empty string and is required"
+        }
+      },
+      additionalProperties: true
+    }
+  },
+  validationLevel: "strict",
+  validationAction: "error"
+})
+
+-- Expected output if successful:
+{ ok: 1 }
+
+-- If collection already exists → drop it first (for testing):
+db.books.drop()
+
+-- Then re-run the createCollection command above
+
+-- To verify validation rules later:
+db.getCollectionInfos({ name: "books" })
+-- or
+db.runCommand({ collMod: "books", validator: {} })  // shows current validator
+
+
+
+-- a-solutions.txt (continued)
+
+2. Create implicit collection "authors" by inserting data directly
+
+Run in mongosh:
+
+use library;   // or your database name
+
+db.authors.insertOne({
+  name: "Author1",
+  nationality: "British"
+})
+
+-- Expected successful output:
+{
+  acknowledged: true,
+  insertedId: ObjectId("64b5c0b2f82a4a76a5efe0...")   // some ObjectId
+}
+
+-- Alternative syntax (older style, still works):
+db.authors.insert({
+  name: "Author1",
+  nationality: "British"
+})
+
+-- To verify the collection was created:
+show collections
+-- should list: authors  (and books if previously created)
+
+-- To see the inserted document:
+db.authors.find().pretty()
+
+-- To drop for re-testing (optional):
+db.authors.drop()
+
+
+
+-- 3. Create capped collection "logs" with 1MB size limit
+
+use library;
+
+db.createCollection("logs", {
+  capped: true,
+  size: 1048576,          // 1MB = 1024 * 1024 bytes
+  max: 10000              // optional: maximum number of documents
+})
+
+-- Expected output:
+{ ok: 1 }
+
+-- Verify it is capped:
+db.logs.stats()
+-- Look for: "capped" : true,  "maxSize" : 1048576, ...
+
+-- Drop for re-testing (optional):
+db.logs.drop()
+
+
+
+-- 4. Create index on books collection for the title field
+
+use library;
+
+db.books.createIndex(
+  { title: 1 },
+  { name: "title_1" }     // optional name
+)
+
+-- Expected output:
+"title_1"
+
+-- Or if you want a unique index (no duplicate titles allowed):
+db.books.createIndex(
+  { title: 1 },
+  { unique: true, name: "title_unique" }
+)
+
+-- Verify indexes:
+db.books.getIndexes()
+-- Should show something like:
+{
+  "v": 2,
+  "key": { "title": 1 },
+  "name": "title_1"
+}
+
+-- Drop index if needed for testing:
+db.books.dropIndex("title_1")
+
+
+
+-- 5. Insert one document into the books collection
+
+use library;
+
+db.books.insertOne({
+  title: "Book3",
+  author: "Ali",
+  year: 1937,
+  genres: ["Fantasy", "Adventure"]
+})
+
+-- Expected successful output:
+{
+  acknowledged: true,
+  insertedId: ObjectId("64b5c0b82c4a4a76a5efe0...")
+}
+
+-- Alternative syntax (older style):
+db.books.insert({
+  title: "Book3",
+  author: "Ali",
+  year: 1937,
+  genres: ["Fantasy", "Adventure"]
+})
+
+-- To verify the document was inserted:
+db.books.find({ title: "Book3" }).pretty()
+
+-- Or see all books:
+db.books.find().pretty()
+
+-- Test validation failure (should fail):
+db.books.insertOne({ author: "Test" })  
+-- Expected error: Document failed validation → missing title
+
+-- Test empty title (should also fail):
+db.books.insertOne({ title: "", author: "Test" })
+-- Expected error: Document failed validation
+
+
+
+
+
+-- 6. Insert multiple documents (at least 3) into books collection using insertMany
+
+use library;
+
+db.books.insertMany([
+  {
+    title: "1984",
+    author: "George Orwell",
+    year: 1949,
+    genres: ["Science Fiction", "Dystopian"]
+  },
+  {
+    title: "To Kill a Mockingbird",
+    author: "Harper Lee",
+    year: 1960,
+    genres: ["Classic", "Fiction"]
+  },
+  {
+    title: "Brave New World",
+    author: "Aldous Huxley",
+    year: 1932,
+    genres: ["Dystopian", "Science Fiction"]
+  }
+])
+
+-- Expected successful output:
+{
+  acknowledged: true,
+  insertedIds: {
+    '0': ObjectId("64b5c0b82c4a4a76a5efe123"),
+    '1': ObjectId("64b5c0b82c4a4a76a5efe124"),
+    '2': ObjectId("64b5c0b82c4a4a76a5efe125")
+  }
+}
+
+-- Alternative (with explicit ordered: false if you want parallel insert):
+db.books.insertMany([...], { ordered: false })
+
+-- Verify inserted documents:
+db.books.find().pretty()
+-- or count:
+db.books.countDocuments()
+-- should be at least 4 now (previous single insert + these 3)
+
+-- Test validation failure example (missing title in one document):
+db.books.insertMany([
+  { title: "Valid Book", author: "Test" },
+  { author: "Invalid" }   // missing title → should fail whole batch if ordered: true
+])
+
+
+
+-- 7. Insert a new document (log) into the capped logs collection
+
+use library;
+
+db.logs.insertOne({
+  book_id: "6455c288123456ef8914",
+  action: "borrowed",
+  timestamp: new Date()
+})
+
+-- Expected output:
+{
+  acknowledged: true,
+  insertedId: ObjectId("64b6c0b82c4a4a76a5efeabc")
+}
+
+-- Alternative (minimal):
+db.logs.insertOne({
+  book_id: "6455c288123456ef8914",
+  action: "borrowed"
+})
+
+-- Verify:
+db.logs.find().sort({ $natural: -1 }).limit(5).pretty()
+-- or count how many logs exist:
+db.logs.countDocuments()
+
+
+
+-- 8. Update the book with title "Future" — set year to 2022
+
+use library;
+
+db.books.updateOne(
+  { title: "Future" },
+  { $set: { year: 2022 } }
+)
+
+-- Expected output (if found):
+{
+  acknowledged: true,
+  matchedCount: 1,
+  modifiedCount: 1
+}
+
+-- If not found:
+{
+  acknowledged: true,
+  matchedCount: 0,
+  modifiedCount: 0
+}
+
+-- Verify the change:
+db.books.findOne({ title: "Future" })
+-- should show: { ..., "year": 2022, ... }
+
+-- Alternative: update many if multiple books have same title (rare)
+db.books.updateMany(
+  { title: "Future" },
+  { $set: { year: 2022 } }
+)
+
+
+
+-- 9. Find a book with title "Brave New World"
+
+use library;
+
+db.books.findOne(
+  { title: "Brave New World" },
+  { title: 1, author: 1, year: 1, genres: 1, _id: 1 }
+)
+
+-- Expected output (if exists):
+{
+  "_id": ObjectId("675332515fa2ddd78f8b264aea"),
+  "title": "Brave New World",
+  "author": "Aldous Huxley",
+  "year": 1932,
+  "genres": [ "Dystopian", "Science Fiction" ]
+}
+
+-- Alternative: more readable format
+db.books.findOne({ title: "Brave New World" }).pretty()
+
+-- If you want case-insensitive search (optional):
+db.books.findOne({ title: { $regex: "^Brave New World$", $options: "i" } })
+
+-- To check if it exists without returning full doc:
+db.books.countDocuments({ title: "Brave New World" })
+-- returns 1 or 0
+
+
+
+-- 10. Find all books published between 1990 and 2010 (inclusive)
+
+use library;
+
+db.books.find(
+  {
+    year: {
+      $gte: 1990,
+      $lte: 2010
+    }
+  },
+  {
+    title: 1,
+    author: 1,
+    year: 1,
+    genres: 1,
+    _id: 1
+  }
+).sort({ year: 1 }).pretty()
+
+-- Alternative: shorter syntax (without projection)
+db.books.find({ year: { $gte: 1990, $lte: 2010 } }).sort({ year: 1 }).pretty()
+
+-- Count how many books in range:
+db.books.countDocuments({ year: { $gte: 1990, $lte: 2010 } })
+
+-- Example with specific range (e.g. 2000-2010):
+db.books.find({ year: { $gte: 2000, $lte: 2010 } }).pretty()
+
+-- If you want to exclude _id from output:
+db.books.find(
+  { year: { $gte: 1990, $lte: 2010 } },
+  { _id: 0 }
+).sort({ year: 1 }).pretty()
+
+
+-- 11. Find all books where genres array includes "Science Fiction"
+
+use library;
+
+db.books.find(
+  { genres: "Science Fiction" },
+  { title: 1, author: 1, year: 1, genres: 1, _id: 1 }
+).sort({ title: 1 }).pretty()
+
+-- Alternative syntax (more explicit):
+db.books.find(
+  { genres: { $in: ["Science Fiction"] } }
+).sort({ title: 1 }).pretty()
+
+-- Case-insensitive version (if needed):
+db.books.find(
+  { genres: { $regex: "^Science Fiction$", $options: "i" } }
+).pretty()
+
+-- Count how many books have Science Fiction:
+db.books.countDocuments({ genres: "Science Fiction" })
+
+-- Alternative: find books with multiple genres including Science Fiction:
+db.books.find(
+  { genres: { $all: ["Science Fiction"] } }
+).pretty()
+
+
+
+-- 12. Skip the first two books, limit to the next three, sorted by year descending
+
+use library;
+
+db.books.find()
+  .sort({ year: -1 })     // descending year (newest first)
+  .skip(2)                // skip first 2
+  .limit(3)               // take next 3
+  .pretty()
+
+-- Equivalent one-liner:
+db.books.find().sort({ year: -1 }).skip(2).limit(3).pretty()
+
+-- With projection (only needed fields):
+db.books.find(
+  {},
+  { title: 1, author: 1, year: 1, genres: 1, _id: 1 }
+)
+.sort({ year: -1 })
+.skip(2)
+.limit(3)
+.pretty()
+
+-- To count total books (for reference):
+db.books.countDocuments()
+
+-- To see what the first two books are (the ones being skipped):
+db.books.find().sort({ year: -1 }).limit(2).pretty()
+
+
+
+-- 13. Find books where the year field is stored as integer
+
+use library;
+
+db.books.find(
+  { year: { $type: ["int", "long"] } },
+  { title: 1, author: 1, year: 1, genres: 1, _id: 1 }
+).sort({ year: -1 }).pretty()
+
+-- Alternative stricter version (only 32-bit integers):
+db.books.find(
+  { year: { $type: "int" } }
+).sort({ year: -1 }).pretty()
+
+-- Show books where year is NOT integer (useful for debugging):
+db.books.find(
+  { year: { $not: { $type: ["int", "long"] } } }
+).pretty()
+
+-- Count how many books have integer year:
+db.books.countDocuments({ year: { $type: ["int", "long"] } })
+
+-- Count how many have year as string:
+db.books.countDocuments({ year: { $type: "string" } })
+
+
+
+-- 14. Find all books where genres does NOT include "Horror" AND does NOT include "Science Fiction"
+
+use library;
+
+-- Recommended syntax (using $nin)
+db.books.find(
+  { genres: { $nin: ["Horror", "Science Fiction"] } },
+  { title: 1, author: 1, year: 1, genres: 1, _id: 1 }
+).sort({ title: 1 }).pretty()
+
+-- Alternative syntax (using $nor)
+db.books.find(
+  {
+    $nor: [
+      { genres: "Horror" },
+      { genres: "Science Fiction" }
+    ]
+  }
+).sort({ title: 1 }).pretty()
+
+-- Count how many books match the condition:
+db.books.countDocuments(
+  { genres: { $nin: ["Horror", "Science Fiction"] } }
+)
+
+-- Opposite query (for debugging) — books that HAVE at least one of them:
+db.books.find(
+  { genres: { $in: ["Horror", "Science Fiction"] } }
+).pretty()
+
+-- Books with no genres at all (if relevant):
+db.books.find({ genres: { $size: 0 } }).pretty()
+
+
+-- 15. Delete all books published before year 2000
+
+use library;
+
+db.books.deleteMany(
+  { year: { $lt: 2000 } }
+)
+
+-- Expected output example:
+{ acknowledged: true, deletedCount: 4 }
+
+-- To count how many would be deleted (safe check before delete):
+db.books.countDocuments({ year: { $lt: 2000 } })
+
+-- After deletion — verify remaining books:
+db.books.find().pretty()
+db.books.countDocuments()
+
+
+-- 16. Aggregation: books published after 2000, sorted by year descending
+
+use library;
+
+db.books.aggregate([
+  { $match: { year: { $gt: 2000 } } },
+  { $sort: { year: -1 } }
+])
+
+-- With pretty output:
+db.books.aggregate([
+  { $match: { year: { $gt: 2000 } } },
+  { $sort: { year: -1 } }
+]).pretty()
+
+-- Alternative: limit to 5 results
+db.books.aggregate([
+  { $match: { year: { $gt: 2000 } } },
+  { $sort: { year: -1 } },
+  { $limit: 5 }
+]).pretty()
+
+-- Count how many books after 2000:
+db.books.countDocuments({ year: { $gt: 2000 } })
+
+
+-- 17. Aggregation: books after 2000, show only title, author, year
+
+use library;
+
+db.books.aggregate([
+  { $match: { year: { $gt: 2000 } } },
+  { $project: { title: 1, author: 1, year: 1, _id: 0 } },
+  { $sort: { year: -1 } }           // optional: newest first
+])
+
+-- Shorter version (without sort):
+db.books.aggregate([
+  { $match: { year: { $gt: 2000 } } },
+  { $project: { title: 1, author: 1, year: 1, _id: 0 } }
+]).pretty()
+
+-- Alternative: using $unset instead of _id: 0
+db.books.aggregate([
+  { $match: { year: { $gt: 2000 } } },
+  { $unset: "_id" },
+  { $sort: { year: -1 } }
+]).pretty()
+
+-- Count how many books qualify:
+db.books.countDocuments({ year: { $gt: 2000 } })
+
+
+-- 18. Unwind genres array into separate documents
+
+use library;
+
+db.books.aggregate([
+  { $match: { genres: { $exists: true, $ne: [] } } },
+  { $unwind: "$genres" },
+  { $project: { _id: 0, title: 1, genre: "$genres" } },
+  { $sort: { title: 1, genre: 1 } }
+])
+
+-- Shorter version (minimal):
+db.books.aggregate([
+  { $unwind: "$genres" },
+  { $project: { title: 1, genre: "$genres" } }
+]).pretty()
+
+
+-- 19. Join logs with books using $lookup
+
+use library;
+
+db.logs.aggregate([
+  {
+    $lookup: {
+      from: "books",
+      localField: "book_id",
+      foreignField: "_id",
+      as: "book_details"
+    }
+  },
+  { $unwind: { path: "$book_details", preserveNullAndEmptyArrays: true } },
+  {
+    $project: {
+      _id: 0,
+      action: 1,
+      timestamp: 1,
+      "book_details.title": 1,
+      "book_details.author": 1,
+      "book_details.year": 1
+    }
+  },
+  { $sort: { timestamp: -1 } }
+]).pretty()
+
+-- If book_id is stored as string in logs (common mistake):
+-- Use: let + pipeline inside $lookup
+{
+  $lookup: {
+    from: "books",
+    let: { bookIdStr: "$book_id" },
+    pipeline: [
+      { $match: { $expr: { $eq: [ { $toString: "$_id" }, "$$bookIdStr" ] } } }
+    ],
+    as: "book_details"
+  }
+}
